@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>フラッシュカード デッキ ビルダー</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .card-flip { perspective: 800px; cursor: pointer; }
+    .card-inner { position: relative; width: 100%; height: 200px; transition: transform 0.5s; transform-style: preserve-3d; }
+    .card-flip.flipped .card-inner { transform: rotateY(180deg); }
+    .card-face { position: absolute; width: 100%; height: 100%; backface-visibility: hidden; display: flex; align-items: center; justify-content: center; padding: 1.5rem; border-radius: 12px; font-size: 1.1rem; font-weight: 600; text-align: center; }
+    .card-front { background: linear-gradient(135deg, #6366f1, #8b5cf6); color: white; }
+    .card-back  { background: linear-gradient(135deg, #10b981, #059669); color: white; transform: rotateY(180deg); }
+    .progress-bar { transition: width .4s ease; }
+    .tab-btn.active { background: #6366f1; color: white; }
+    .tab-btn:not(.active) { background: #e5e7eb; color: #374151; }
+    .deck-item.active { border-color: #6366f1; background: #eef2ff; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen" aria-label="フラッシュカードデッキビルダー">
+
+<div class="max-w-4xl mx-auto p-4">
+  <header class="mb-4">
+    <h1 class="text-2xl font-bold text-indigo-800">🃏 フラッシュカード デッキ ビルダー</h1>
+    <p class="text-gray-500 text-sm">SM-2アルゴリズムで効率的に記憶する</p>
+  </header>
+
+  <!-- Mode tabs -->
+  <div class="flex gap-2 mb-6" role="tablist" aria-label="モード">
+    <button class="tab-btn active px-4 py-2 rounded font-semibold text-sm" data-mode="manage" role="tab">📚 デッキ管理</button>
+    <button class="tab-btn px-4 py-2 rounded font-semibold text-sm" data-mode="study"  role="tab">🧠 学習モード</button>
+    <button class="tab-btn px-4 py-2 rounded font-semibold text-sm" data-mode="stats"  role="tab">📊 進捗</button>
+  </div>
+
+  <!-- MANAGE MODE -->
+  <div id="mode-manage">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <!-- Deck list -->
+      <div class="bg-white rounded-xl shadow p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-gray-700">デッキ一覧</h2>
+          <button id="btn-new-deck" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-1 rounded" aria-label="新規デッキ作成">＋ 新規</button>
+        </div>
+        <div id="deck-list" class="space-y-2"></div>
+      </div>
+
+      <!-- Card editor -->
+      <div class="md:col-span-2 bg-white rounded-xl shadow p-4">
+        <div id="no-deck-msg" class="text-gray-400 text-sm text-center py-8">デッキを選択または作成してください</div>
+        <div id="card-editor" class="hidden">
+          <h2 class="font-bold text-gray-700 mb-3">カード編集: <span id="current-deck-name" class="text-indigo-600"></span></h2>
+
+          <!-- Add card form -->
+          <div class="bg-gray-50 rounded-lg p-3 mb-4 border border-gray-200">
+            <div class="grid grid-cols-2 gap-3 mb-3">
+              <div>
+                <label class="text-xs font-semibold text-gray-600 block mb-1" for="card-front">表 (Front)</label>
+                <textarea id="card-front" class="w-full border rounded p-2 text-sm resize-none" rows="3" placeholder="表面のテキスト" aria-label="カード表面"></textarea>
+              </div>
+              <div>
+                <label class="text-xs font-semibold text-gray-600 block mb-1" for="card-back">裏 (Back)</label>
+                <textarea id="card-back" class="w-full border rounded p-2 text-sm resize-none" rows="3" placeholder="裏面のテキスト" aria-label="カード裏面"></textarea>
+              </div>
+            </div>
+            <button id="btn-add-card" class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm px-4 py-1.5 rounded font-semibold" aria-label="カード追加">＋ カード追加</button>
+          </div>
+
+          <!-- Card list -->
+          <div id="card-list" class="space-y-2 max-h-72 overflow-y-auto"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STUDY MODE -->
+  <div id="mode-study" class="hidden">
+    <div class="max-w-xl mx-auto">
+      <div id="study-no-deck" class="text-center text-gray-400 py-12">学習するデッキを「デッキ管理」から選択してください</div>
+      <div id="study-area" class="hidden">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="font-bold text-gray-700">学習中: <span id="study-deck-name" class="text-indigo-600"></span></h2>
+          <span id="study-progress-text" class="text-sm text-gray-500"></span>
+        </div>
+
+        <!-- Card display -->
+        <div class="card-flip mb-4" id="study-card" aria-label="フラッシュカード（クリックで裏返す）">
+          <div class="card-inner">
+            <div class="card-face card-front" id="study-front"></div>
+            <div class="card-face card-back" id="study-back"></div>
+          </div>
+        </div>
+        <p class="text-center text-xs text-gray-400 mb-4">クリックまたはタップで裏返す</p>
+
+        <!-- Answer buttons (shown after flip) -->
+        <div id="answer-btns" class="hidden flex gap-3 justify-center mb-6">
+          <button id="btn-knew" class="bg-green-500 hover:bg-green-400 text-white px-6 py-2 rounded-lg font-semibold" aria-label="知っていた">✓ 知ってた</button>
+          <button id="btn-forgot" class="bg-red-400 hover:bg-red-300 text-white px-6 py-2 rounded-lg font-semibold" aria-label="知らなかった">✗ 知らなかった</button>
+        </div>
+
+        <!-- Next review info -->
+        <div id="next-review-info" class="text-center text-xs text-gray-400 mb-4"></div>
+      </div>
+
+      <!-- Completed -->
+      <div id="study-done" class="hidden text-center py-12">
+        <div class="text-5xl mb-4">🎉</div>
+        <h3 class="text-xl font-bold text-indigo-700 mb-2">セッション完了！</h3>
+        <p id="study-done-msg" class="text-gray-500 mb-6"></p>
+        <button id="btn-restart-study" class="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2 rounded-lg font-semibold">もう一度</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STATS MODE -->
+  <div id="mode-stats" class="hidden">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="bg-white rounded-xl shadow p-4">
+        <h2 class="font-bold text-gray-700 mb-4">全体進捗</h2>
+        <div id="stats-global" class="space-y-4"></div>
+      </div>
+      <div class="bg-white rounded-xl shadow p-4">
+        <h2 class="font-bold text-gray-700 mb-4">デッキ別詳細</h2>
+        <div id="stats-decks" class="space-y-4"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // --- SM-2 ---
+  function sm2Update(card, knew) {
+    if (!card.sm2) card.sm2 = { interval: 1, ef: 2.5, repetitions: 0, nextReview: Date.now() };
+    const sm = card.sm2;
+    const q = knew ? 5 : 1; // quality 5=perfect, 1=forgot
+    if (q >= 3) {
+      if (sm.repetitions === 0) sm.interval = 1;
+      else if (sm.repetitions === 1) sm.interval = 6;
+      else sm.interval = Math.round(sm.interval * sm.ef);
+      sm.repetitions++;
+    } else {
+      sm.repetitions = 0;
+      sm.interval = 1;
+    }
+    sm.ef = Math.max(1.3, sm.ef + 0.1 - (5 - q) * (0.08 + (5 - q) * 0.02));
+    sm.nextReview = Date.now() + sm.interval * 86400000;
+    card.lastStudied = Date.now();
+    card.knew = knew;
+  }
+
+  function isDue(card) {
+    if (!card.sm2) return true;
+    return card.sm2.nextReview <= Date.now();
+  }
+
+  // --- Storage ---
+  const STORAGE_KEY = 'flashcard-decks-v2';
+  let data = { decks: [] };
+  try { data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || { decks: [] }; } catch {}
+  let activeDeckId = null;
+  let studyQueue = [];
+  let studyIdx = 0;
+  let isFlipped = false;
+
+  function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+
+  function getDeck(id) { return data.decks.find(d => d.id === id); }
+
+  // --- Manage ---
+  function renderDeckList() {
+    const el = document.getElementById('deck-list');
+    el.innerHTML = '';
+    data.decks.forEach(deck => {
+      const div = document.createElement('div');
+      div.className = 'deck-item border-2 rounded-lg px-3 py-2 cursor-pointer flex items-center justify-between' + (deck.id === activeDeckId ? ' active border-indigo-500 bg-indigo-50' : ' border-gray-200');
+      div.setAttribute('aria-label', `デッキ: ${deck.name}`);
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'text-sm font-semibold text-gray-700 flex-1';
+      nameSpan.textContent = deck.name;
+
+      const countSpan = document.createElement('span');
+      countSpan.className = 'text-xs text-gray-400 ml-2';
+      countSpan.textContent = `${deck.cards.length}枚`;
+
+      const delBtn = document.createElement('button');
+      delBtn.textContent = '🗑';
+      delBtn.className = 'text-xs ml-2 opacity-50 hover:opacity-100';
+      delBtn.setAttribute('aria-label', `${deck.name}を削除`);
+      delBtn.onclick = (e) => { e.stopPropagation(); if (confirm(`"${deck.name}"を削除しますか？`)) { data.decks = data.decks.filter(d => d.id !== deck.id); if (activeDeckId === deck.id) { activeDeckId = null; } save(); renderDeckList(); renderCardEditor(); } };
+
+      div.append(nameSpan, countSpan, delBtn);
+      div.onclick = () => { activeDeckId = deck.id; renderDeckList(); renderCardEditor(); };
+      el.appendChild(div);
+    });
+  }
+
+  function renderCardEditor() {
+    const deck = getDeck(activeDeckId);
+    document.getElementById('no-deck-msg').classList.toggle('hidden', !!deck);
+    document.getElementById('card-editor').classList.toggle('hidden', !deck);
+    if (!deck) return;
+    document.getElementById('current-deck-name').textContent = deck.name;
+
+    const list = document.getElementById('card-list');
+    list.innerHTML = '';
+    if (deck.cards.length === 0) {
+      list.innerHTML = '<p class="text-gray-400 text-sm text-center py-4">カードがありません。上のフォームで追加してください。</p>';
+      return;
+    }
+    deck.cards.forEach((card, i) => {
+      const row = document.createElement('div');
+      row.className = 'flex items-start gap-2 border border-gray-200 rounded-lg p-2 bg-gray-50';
+
+      const left = document.createElement('div');
+      left.className = 'flex-1 grid grid-cols-2 gap-2 text-sm';
+      left.innerHTML = `<div><span class="text-xs text-gray-400 block">表</span><span class="text-gray-700">${card.front}</span></div><div><span class="text-xs text-gray-400 block">裏</span><span class="text-gray-700">${card.back}</span></div>`;
+
+      const sm = card.sm2;
+      const badge = document.createElement('span');
+      badge.className = 'text-xs px-2 py-0.5 rounded-full ' + (isDue(card) ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600');
+      badge.textContent = isDue(card) ? '復習対象' : `${sm ? sm.interval : 0}日後`;
+
+      const delBtn = document.createElement('button');
+      delBtn.textContent = '×';
+      delBtn.className = 'text-red-400 hover:text-red-600 font-bold px-1 text-lg leading-none';
+      delBtn.setAttribute('aria-label', `カード${i+1}を削除`);
+      delBtn.onclick = () => { deck.cards.splice(i, 1); save(); renderCardEditor(); };
+
+      row.append(left, badge, delBtn);
+      list.appendChild(row);
+    });
+  }
+
+  document.getElementById('btn-new-deck').addEventListener('click', () => {
+    const name = prompt('デッキ名を入力してください:');
+    if (!name || !name.trim()) return;
+    const deck = { id: Date.now(), name: name.trim(), cards: [] };
+    data.decks.push(deck);
+    activeDeckId = deck.id;
+    save();
+    renderDeckList();
+    renderCardEditor();
+  });
+
+  document.getElementById('btn-add-card').addEventListener('click', () => {
+    const deck = getDeck(activeDeckId);
+    if (!deck) return;
+    const front = document.getElementById('card-front').value.trim();
+    const back  = document.getElementById('card-back').value.trim();
+    if (!front || !back) { alert('表と裏の両方を入力してください'); return; }
+    deck.cards.push({ id: Date.now(), front, back, sm2: null, lastStudied: null });
+    document.getElementById('card-front').value = '';
+    document.getElementById('card-back').value = '';
+    save();
+    renderCardEditor();
+  });
+
+  // --- Study ---
+  function startStudy() {
+    const deck = getDeck(activeDeckId);
+    if (!deck) {
+      document.getElementById('study-no-deck').classList.remove('hidden');
+      document.getElementById('study-area').classList.add('hidden');
+      document.getElementById('study-done').classList.add('hidden');
+      return;
+    }
+    studyQueue = deck.cards.filter(c => isDue(c));
+    if (studyQueue.length === 0) studyQueue = [...deck.cards]; // all cards if none due
+    studyIdx = 0;
+    isFlipped = false;
+
+    document.getElementById('study-no-deck').classList.add('hidden');
+    document.getElementById('study-done').classList.add('hidden');
+    document.getElementById('study-area').classList.remove('hidden');
+    document.getElementById('study-deck-name').textContent = deck.name;
+    showStudyCard();
+  }
+
+  function showStudyCard() {
+    if (studyIdx >= studyQueue.length) {
+      document.getElementById('study-area').classList.add('hidden');
+      document.getElementById('study-done').classList.remove('hidden');
+      const knewCount = studyQueue.filter(c => c.knew).length;
+      document.getElementById('study-done-msg').textContent = `${studyQueue.length}枚中 ${knewCount}枚 正解でした！`;
+      save();
+      return;
+    }
+    const card = studyQueue[studyIdx];
+    document.getElementById('study-front').textContent = card.front;
+    document.getElementById('study-back').textContent = card.back;
+    document.getElementById('study-progress-text').textContent = `${studyIdx + 1} / ${studyQueue.length}`;
+    document.getElementById('study-card').classList.remove('flipped');
+    document.getElementById('answer-btns').classList.add('hidden');
+    document.getElementById('next-review-info').textContent = '';
+    isFlipped = false;
+  }
+
+  document.getElementById('study-card').addEventListener('click', () => {
+    if (isFlipped) return;
+    isFlipped = true;
+    document.getElementById('study-card').classList.add('flipped');
+    document.getElementById('answer-btns').classList.remove('hidden');
+  });
+
+  document.getElementById('btn-knew').addEventListener('click', () => {
+    const card = studyQueue[studyIdx];
+    const realCard = getDeck(activeDeckId)?.cards.find(c => c.id === card.id);
+    if (realCard) { sm2Update(realCard, true); card.knew = true; }
+    const interval = realCard?.sm2?.interval || 1;
+    document.getElementById('next-review-info').textContent = `次回復習: ${interval}日後`;
+    studyIdx++;
+    setTimeout(showStudyCard, 600);
+  });
+
+  document.getElementById('btn-forgot').addEventListener('click', () => {
+    const card = studyQueue[studyIdx];
+    const realCard = getDeck(activeDeckId)?.cards.find(c => c.id === card.id);
+    if (realCard) { sm2Update(realCard, false); card.knew = false; }
+    document.getElementById('next-review-info').textContent = `次回復習: 1日後`;
+    studyIdx++;
+    setTimeout(showStudyCard, 600);
+  });
+
+  document.getElementById('btn-restart-study').addEventListener('click', startStudy);
+
+  // --- Stats ---
+  function renderStats() {
+    const totalCards = data.decks.reduce((s, d) => s + d.cards.length, 0);
+    const studied = data.decks.reduce((s, d) => s + d.cards.filter(c => c.lastStudied).length, 0);
+    const pct = totalCards ? Math.round(studied / totalCards * 100) : 0;
+
+    document.getElementById('stats-global').innerHTML = `
+      <div>
+        <div class="flex justify-between text-sm mb-1"><span>総カード数</span><span class="font-bold">${totalCards}枚</span></div>
+        <div class="flex justify-between text-sm mb-1"><span>学習済み</span><span class="font-bold text-green-600">${studied}枚</span></div>
+        <div class="flex justify-between text-sm mb-3"><span>未学習</span><span class="font-bold text-red-500">${totalCards - studied}枚</span></div>
+        <div class="w-full bg-gray-200 rounded-full h-4 overflow-hidden">
+          <div class="progress-bar bg-indigo-500 h-4 rounded-full" style="width:${pct}%"></div>
+        </div>
+        <p class="text-center text-sm font-bold text-indigo-600 mt-1">${pct}% 完了</p>
+      </div>
+      <div class="text-sm text-gray-500">デッキ数: ${data.decks.length}</div>
+    `;
+
+    const deckStats = document.getElementById('stats-decks');
+    deckStats.innerHTML = '';
+    if (data.decks.length === 0) {
+      deckStats.innerHTML = '<p class="text-gray-400 text-sm text-center py-4">デッキがありません</p>';
+      return;
+    }
+    data.decks.forEach(deck => {
+      const total = deck.cards.length;
+      const done = deck.cards.filter(c => c.lastStudied).length;
+      const due = deck.cards.filter(c => isDue(c)).length;
+      const p = total ? Math.round(done / total * 100) : 0;
+      const div = document.createElement('div');
+      div.className = 'border border-gray-200 rounded-lg p-3';
+      div.innerHTML = `
+        <div class="flex justify-between mb-1">
+          <span class="text-sm font-semibold text-gray-700">${deck.name}</span>
+          <span class="text-xs text-red-500">${due}枚 復習待ち</span>
+        </div>
+        <div class="w-full bg-gray-200 rounded-full h-2 mb-1 overflow-hidden">
+          <div class="progress-bar bg-green-400 h-2 rounded-full" style="width:${p}%"></div>
+        </div>
+        <span class="text-xs text-gray-400">${done}/${total} 枚学習済 (${p}%)</span>
+      `;
+      deckStats.appendChild(div);
+    });
+  }
+
+  // --- Tab switching ---
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.mode;
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-selected', b === btn);
+      });
+      document.getElementById('mode-manage').classList.toggle('hidden', mode !== 'manage');
+      document.getElementById('mode-study').classList.toggle('hidden', mode !== 'study');
+      document.getElementById('mode-stats').classList.toggle('hidden', mode !== 'stats');
+      if (mode === 'study') startStudy();
+      if (mode === 'stats') renderStats();
+    });
+  });
+
+  // --- Init ---
+  if (data.decks.length === 0) {
+    // Sample deck
+    data.decks.push({
+      id: Date.now(),
+      name: 'サンプル: 英単語',
+      cards: [
+        { id: 1, front: 'apple', back: 'りんご', sm2: null, lastStudied: null },
+        { id: 2, front: 'book', back: '本', sm2: null, lastStudied: null },
+        { id: 3, front: 'computer', back: 'コンピュータ', sm2: null, lastStudied: null },
+        { id: 4, front: 'door', back: 'ドア', sm2: null, lastStudied: null },
+        { id: 5, front: 'elephant', back: '象', sm2: null, lastStudied: null },
+      ]
+    });
+    activeDeckId = data.decks[0].id;
+    save();
+  } else {
+    activeDeckId = data.decks[0]?.id || null;
+  }
+  renderDeckList();
+  renderCardEditor();
+</script>
+</body>
+</html>
